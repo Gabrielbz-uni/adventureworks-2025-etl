@@ -571,3 +571,78 @@ A documentação contempla 102 colunas dos esquemas
 dw e etl, representando 100% de cobertura.
 
 ![Dicionário de dados](docs/67_validacao_dicionario_dados.png)
+
+
+### 16.12 Atualização incremental de produtos
+
+Foi realizada uma alteração controlada no cadastro de um
+produto no SQL Server para verificar a capacidade da ETL
+incremental de identificar registros modificados.
+
+**Alteração no banco de origem:**
+
+![Alteração do produto](docs/32_alteracao_produto_sqlserver.png)
+
+**Atualização no Data Warehouse:**
+
+![Produto atualizado](docs/33_produto_atualizado_postgresql.png)
+
+**Auditoria da execução incremental:**
+
+![Auditoria do produto](docs/34_auditoria_incremental_produto.png)
+
+### 16.13 Atualização incremental de vendas
+
+Foi realizada uma alteração na quantidade de um item de
+venda, permitindo validar a atualização dos registros
+existentes e o recálculo das medidas financeiras.
+
+**Alteração no SQL Server:**
+
+![Alteração da venda](docs/35_alteracao_venda_sqlserver.png)
+
+**Resultado no PostgreSQL:**
+
+![Venda atualizada](docs/36_venda_atualizada_postgresql.png)
+
+### 16.14 Inserção incremental de novos registros
+
+Foi inserido um novo item de venda no banco transacional
+para comprovar a capacidade da pipeline de identificar
+e carregar registros novos.
+
+**Inserção na origem:**
+
+![Inserção SQL Server](docs/40_insert_sqlserver.png)
+
+**Novo registro no SQL Server:**
+
+![Novo item na origem](docs/41_novo_item_sqlserver.png)
+
+**Novo registro no Data Warehouse:**
+
+![Novo item no destino](docs/42_novo_item_postgresql.png)
+
+**Auditoria da inserção incremental:**
+
+![Auditoria da inserção](docs/43_auditoria_inserção_incremental.png)
+
+### 16.15 Recuperação dos dados originais
+
+Após a conclusão dos testes, o registro de teste foi
+removido manualmente dos bancos de origem e destino,
+preservando os valores originais do conjunto de dados.
+
+A exclusão física automática não faz parte da estratégia
+incremental implementada, baseada no campo ModifiedDate.
+
+![Exclusão na origem](docs/44_exclusao_teste_sqlserver.png)
+
+![Exclusão no destino](docs/46_exclusao_teste_postgresql.png)
+
+![Validação final](docs/47_validacao_final_dw.png)
+
+Os testes demonstraram que a pipeline é capaz de identificar
+novos registros e atualizar registros existentes, mantendo
+a consistência dos dados nas situações avaliadas.
+
