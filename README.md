@@ -221,3 +221,353 @@ Os resultados obtidos permitem analisar indicadores
 de vendas, lucratividade, clientes, produtos,
 territórios e desempenho comercial, contribuindo
 para a tomada de decisões baseada em dados.
+
+
+## 15. Instalação e configuração do ambiente
+
+### 15.1 Pré-requisitos
+
+Para executar o projeto, são necessárias as seguintes ferramentas:
+
+- Git
+- Docker Desktop
+- Docker Compose
+- DBeaver
+- Visual Studio Code
+- Backup do banco AdventureWorks2025
+
+### 15.2 Clonagem do repositório
+
+Abra o terminal e execute:
+
+```bash
+git clone https://github.com/Gabrielbz-uni/adventureworks-2025-etl.git
+cd adventureworks-2025-etl
+```
+
+### 15.3 Configuração das variáveis de ambiente
+
+No PowerShell, crie o arquivo de configuração a partir do modelo:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Edite o arquivo `.env` e substitua as senhas de exemplo por senhas próprias antes de iniciar os serviços.
+
+O arquivo `.env` contém informações sensíveis e não deve ser publicado no GitHub.
+
+### 15.4 Inicialização do ambiente Docker
+
+Execute:
+
+```bash
+docker compose up -d
+```
+
+Verifique os serviços:
+
+```bash
+docker compose ps
+```
+
+O ambiente é composto por quatro serviços:
+
+- sqlserver: banco transacional de origem.
+- postgres: banco de destino do Data Warehouse.
+- airflow: orquestração da pipeline ETL.
+- airflow-db: armazenamento dos metadados do Airflow.
+
+
+### 15.5 Restauração do banco AdventureWorks2025
+
+Baixe o arquivo AdventureWorks2025.bak disponibilizado pela Microsoft:
+
+https://github.com/Microsoft/sql-server-samples/releases/download/adventureworks/AdventureWorks2025.bak
+
+Crie uma pasta chamada backups na raiz do projeto e coloque o arquivo baixado dentro dela.
+
+O Docker Compose disponibiliza essa pasta no container do SQL Server através do caminho:
+
+/var/opt/mssql/backup/
+
+Abra o DBeaver e configure uma conexão com o SQL Server:
+
+- Host: localhost
+- Porta: 14330
+- Banco inicial: master
+- Usuário: sa
+- Senha: definida no arquivo .env
+
+Identifique os nomes lógicos dos arquivos do backup:
+
+```sql
+RESTORE FILELISTONLY
+FROM DISK = N'/var/opt/mssql/backup/AdventureWorks2025.bak';
+```
+
+Em uma instalação nova, execute a restauração:
+
+```sql
+RESTORE DATABASE AdventureWorks2025
+FROM DISK = N'/var/opt/mssql/backup/AdventureWorks2025.bak'
+WITH
+    MOVE 'AdventureWorks'
+    TO '/var/opt/mssql/data/AdventureWorks2025.mdf',
+    MOVE 'AdventureWorks_log'
+    TO '/var/opt/mssql/data/AdventureWorks2025_Log.ldf',
+    RECOVERY,
+    STATS = 10;
+```
+
+Caso os nomes lógicos sejam diferentes, ajuste-os conforme o resultado do RESTORE FILELISTONLY.
+
+Após a restauração, valide o banco:
+
+```sql
+USE AdventureWorks2025;
+
+SELECT COUNT(*) AS total_pedidos
+FROM Sales.SalesOrderHeader;
+
+SELECT COUNT(*) AS total_itens
+FROM Sales.SalesOrderDetail;
+```
+
+Resultados esperados:
+
+- Total de pedidos: 31.465
+- Total de itens de venda: 121.317
+
+Esses resultados confirmam o volume inicial esperado do banco transacional utilizado no projeto.
+
+
+### 15.6 Criação do Data Warehouse no PostgreSQL
+
+Abra o DBeaver e configure uma conexão com o PostgreSQL:
+
+- Host: localhost
+- Porta: 5433
+- Banco de dados: dw_adventureworks
+- Usuário: definido no arquivo .env
+- Senha: definida no arquivo .env
+
+Execute os seguintes scripts da pasta sql, na ordem apresentada:
+
+1. `03_criar_dimensoes.sql` — criação das oito dimensões do modelo estrela.
+2. `04_criar_fato_vendas.sql` — criação da tabela fato, relacionamentos e medidas.
+3. `06_controle_etl.sql` — criação das tabelas de controle incremental e auditoria.
+4. `05_dicionario_dados.sql` — documentação das tabelas e colunas.
+
+Após a execução, o ambiente deverá possuir:
+
+- 8 tabelas dimensionais;
+- 1 tabela fato;
+- 2 tabelas de controle e auditoria;
+- 10 chaves estrangeiras na tabela fato;
+- 102 colunas documentadas.
+
+A estrutura utiliza o padrão Star Schema, com granularidade correspondente a cada item de um pedido de venda.
+
+A população das tabelas será realizada posteriormente pela pipeline ETL orquestrada pelo Apache Airflow.
+
+
+### 15.7 Configuração das conexões do Apache Airflow
+
+Acesse o Apache Airflow pelo navegador:
+
+http://localhost:8080
+
+No menu Administração (Admin), acesse Conexões (Connections).
+
+O projeto utiliza duas conexões para a comunicação entre o banco transacional de origem e o Data Warehouse.
+
+#### Conexão com o SQL Server
+
+- Connection ID: mssql_adventureworks
+- Connection Type: ODBC
+- Host: sqlserver
+- Database/Schema: AdventureWorks2025
+- Port: 1433
+- Login: sa
+- Password: senha definida em MSSQL_SA_PASSWORD no arquivo .env
+- Driver: ODBC Driver 18 for SQL Server
+
+#### Conexão com o PostgreSQL
+
+- Connection ID: postgres_dw
+- Connection Type: PostgreSQL
+- Host: postgres
+- Database/Schema: dw_adventureworks
+- Port: 5432
+- Login: usuário definido em POSTGRES_USER no arquivo .env
+- Password: senha definida em POSTGRES_PASSWORD no arquivo .env
+
+Os hosts utilizados correspondem aos nomes dos serviços configurados no Docker Compose.
+
+As portas utilizadas pelo Apache Airflow são internas à rede Docker, não devendo ser confundidas com as portas externas utilizadas pelo DBeaver.
+
+As credenciais reais não devem ser publicadas no GitHub.
+
+A validação das conexões é realizada pela tarefa validar_conexoes, antes do início do processamento ETL.
+
+#### Evidência das conexões configuradas
+
+![Conexões do Apache Airflow](docs/23_airflow_connections.png)
+
+#### Configuração Extra da conexão ODBC
+
+No campo Campos Extra JSON da conexão mssql_adventureworks, inserir:
+
+```json
+{
+    "Driver": "ODBC Driver 18 for SQL Server",
+    "Encrypt": "yes",
+    "TrustServerCertificate": "yes"
+}
+```
+
+Essas configurações permitem a comunicação entre o Apache Airflow e o SQL Server utilizando o driver ODBC 18.
+
+A comunicação utiliza criptografia. A opção TrustServerCertificate permite aceitar o certificado do servidor sem validar sua cadeia de confiança, considerando que o projeto é executado em um ambiente local de desenvolvimento e testes.
+
+Em um ambiente de produção, recomenda-se utilizar certificados válidos e confiáveis.
+
+### 15.8 Execução da pipeline ETL
+
+Após a restauração do banco de origem, a criação do Data Warehouse e a configuração das conexões, acesse o Apache Airflow:
+
+http://localhost:8080
+
+Localize a DAG:
+
+etl_incremental_adventureworks_2025
+
+#### Primeira execução — Carga completa
+
+1. Acesse a DAG no Apache Airflow.
+2. Habilite a DAG, caso esteja pausada.
+3. Clique em Acionar (Trigger).
+4. Acompanhe a execução das tarefas na visualização Graph.
+5. Verifique se todas as tarefas foram concluídas com sucesso.
+
+Na primeira execução, a marca temporal inicial da tabela etl.etl_controle deverá estar nula, conforme a inicialização do ambiente.
+
+A pipeline identificará automaticamente a necessidade de realizar a carga completa.
+
+#### Execuções posteriores — Carga incremental
+
+Após a conclusão da carga completa, acione novamente a mesma DAG.
+
+O processo utilizará a última marca temporal registrada para identificar os dados novos ou modificados na origem.
+
+Quando não existirem alterações, os contadores de inserções e atualizações retornarão zero, demonstrando que não foi necessário modificar os registros existentes.
+
+A marca temporal somente será atualizada após a validação bem-sucedida dos dados.
+
+#### Fluxo de execução
+
+1. validar_conexoes
+2. iniciar_execucao
+3. carregar_dimensoes
+4. carregar_fato_vendas
+5. validar_data_warehouse
+6. finalizar_auditoria
+
+As tarefas possuem dependências sequenciais, garantindo que cada etapa seja executada após a conclusão da anterior.
+
+A DAG está configurada para acionamento manual e permite apenas uma execução ativa por vez.
+
+#### Conferência da auditoria
+
+Execute no PostgreSQL:
+
+```sql
+SELECT
+    auditoria_id,
+    tipo_carga,
+    status,
+    registros_extraidos,
+    registros_inseridos,
+    registros_atualizados,
+    registros_ignorados
+FROM etl.etl_auditoria
+ORDER BY auditoria_id DESC;
+```
+
+A consulta permite acompanhar o histórico das cargas completas e incrementais, comprovando os resultados do processamento ETL.
+
+## 16. Evidências da implementação
+
+Nesta seção são apresentadas as principais evidências
+obtidas durante o desenvolvimento e a validação do projeto.
+
+### 16.1 Modelo multidimensional — Star Schema
+
+Modelo composto por uma tabela fato e oito dimensões,
+permitindo análises sob diferentes perspectivas de negócio.
+
+![Star Schema](docs/14_star_schema.png)
+
+### 16.2 Apache Airflow
+
+Ambiente responsável pela orquestração e pelo monitoramento
+das etapas de extração, transformação e carga dos dados.
+
+![Apache Airflow](docs/22_airflow_funcionando.png)
+
+### 16.3 Validação da carga completa
+
+Comprovação da execução da carga inicial do Data Warehouse.
+
+![Carga completa](docs/25_validacao_carga_completa.png)
+
+### 16.4 Auditoria das cargas
+
+Registro das execuções completas e incrementais,
+permitindo acompanhar os resultados do processamento.
+
+![Auditoria ETL](docs/28_auditoria_cargas_completa_incremental.png)
+
+### 16.5 Indicadores financeiros
+
+Resultados dos indicadores de receita, descontos,
+lucro bruto e margem de lucro.
+
+![Indicadores financeiros](docs/48_kpis_financeiros.png)
+
+### 16.6 Indicadores comerciais
+
+Resultados relacionados aos pedidos, ticket médio,
+unidades vendidas e recorrência de clientes.
+
+![Indicadores comerciais](docs/49_kpis_comerciais_clientes.png)
+
+### 16.7 Validação dos dados na origem
+
+![Validação SQL Server](docs/60_validacao_final_origem.png)
+
+### 16.8 Validação dos dados no destino
+
+![Validação PostgreSQL](docs/61_validacao_final_destino.png)
+
+### 16.9 Validação de duplicidades
+
+A validação identificou zero registros duplicados
+na tabela fato.
+
+![Duplicidades](docs/62_validacao_final_duplicidades.png)
+
+### 16.10 Integridade referencial
+
+As dez chaves estrangeiras da tabela fato foram
+validadas com sucesso.
+
+![Integridade referencial](docs/63_validacao_final_integridade.png)
+
+### 16.11 Dicionário de dados
+
+A documentação contempla 102 colunas dos esquemas
+dw e etl, representando 100% de cobertura.
+
+![Dicionário de dados](docs/67_validacao_dicionario_dados.png)
