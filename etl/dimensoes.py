@@ -5,7 +5,7 @@ from psycopg2.extras import execute_values
 from conexoes import conectar_sqlserver, conectar_postgres
 
 
-\DIMENSOES = {
+DIMENSOES = {
     "dim_produto": (
         """
         produto_origem_id, nome, codigo, categoria,
