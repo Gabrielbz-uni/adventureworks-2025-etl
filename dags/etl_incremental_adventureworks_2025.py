@@ -1,4 +1,4 @@
-"""Pipeline academica AdventureWorks 2025 (Airflow 3)."""
+
 from contextlib import closing
 from datetime import datetime
 
@@ -10,7 +10,6 @@ PROCESSO = "etl_adventureworks"
 
 
 def registrar_falha(context):
-    """Preserva a marca incremental e registra falha, sem expor credenciais."""
     from conexoes import conectar_postgres
 
     run_id = context["run_id"]
@@ -143,7 +142,6 @@ def pipeline():
         from conexoes import conectar_sqlserver, conectar_postgres
         from psycopg2.extras import Json
 
-        # Reconciliacao integral: executar sem alteracoes concorrentes na origem.
         with closing(conectar_sqlserver(usar_airflow=True)) as origem:
             with closing(origem.cursor()) as cursor:
                 cursor.execute("""
@@ -199,7 +197,6 @@ def pipeline():
         if validacao is not True:
             raise RuntimeError("Carga nao validada.")
         anterior, limite = marcas(estado)
-        # Marca e status de sucesso confirmados juntos na mesma transacao.
         with closing(conectar_postgres(usar_airflow=True)) as destino, destino:
             with destino.cursor() as cursor:
                 cursor.execute("""
