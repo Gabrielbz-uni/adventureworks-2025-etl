@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+backups/
+*.bak
+logs/
+*.log
+__pycache__/
+*.pyc
+.venv/
+venv/
+.vscode/
+.idea/
+*.zip
+Thumbs.db
+Desktop.ini
